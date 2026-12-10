@@ -5,7 +5,9 @@ After=network-online.target
 [Service]
 EnvironmentFile=%h/.config/movies/env
 Environment=MOVIES_BROWSER_START=%h/.local/share/movies/browser-start.sh
-ExecStart=/usr/bin/node %h/.local/share/movies/movies-agent.mjs
+# Node may live in ~/.local/bin rather than /usr/bin.
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env node %h/.local/share/movies/movies-agent.mjs
 Restart=always
 RestartSec=10
 
