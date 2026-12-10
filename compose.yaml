@@ -1,0 +1,31 @@
+# movies on Docker Compose: one web container and its database.
+#
+#   cp .env.example .env    # then set MOVIES_TOKEN
+#   mkdir -p data && chown 1000:1000 data
+#   docker compose up -d
+#
+# The database is ./data/movies.db: a deploy or a restart keeps it. Back up ./data.
+name: movies
+
+services:
+  web:
+    image: ghcr.io/zyx-tw/movies:${MOVIES_VERSION:-main}
+    init: true
+    stop_grace_period: 3s
+    restart: unless-stopped
+    environment:
+      MOVIES_TOKEN: ${MOVIES_TOKEN:-}
+      MOVIES_VERSION: ${MOVIES_VERSION:-main}
+      MOVIES_BOARDS: ${MOVIES_BOARDS:-}
+    volumes:
+      - ./data:/data
+    ports:
+      - "${MOVIES_BIND:-127.0.0.1}:${MOVIES_PORT:-3210}:8080"
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+      start_interval: 1s
