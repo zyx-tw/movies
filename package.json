@@ -1,6 +1,6 @@
 {
   "name": "@zyx-tw/movies",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MCP server for movie showtimes and seat maps in Hsinchu and Greater Taipei (Broadway, Vieshow and atmovies), with watches for good seats, on your own machine with no account.",
   "mcpName": "io.github.zyx-tw/movies",
   "type": "module",
