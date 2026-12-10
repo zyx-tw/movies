@@ -6,6 +6,7 @@ import { AgentQueue } from "./lib/agent.mjs"
 import { Boards, parseBoards } from "./lib/board.mjs"
 import { openDb } from "./lib/db.mjs"
 import { Polite } from "./lib/http.mjs"
+import { HOSTED_TEXT } from "./lib/hosted.mjs"
 import { Movies } from "./lib/movies.mjs"
 import { createServer } from "./lib/server.mjs"
 import { Atmovies } from "./lib/sources/atmovies.mjs"
@@ -22,6 +23,7 @@ const movies = new Movies({
   broadway: new Broadway(new Polite({ perMinute: 30, gapMs: 1000, maxWaitMs: 120_000 })),
   atmovies: new Atmovies(new Polite({ perMinute: 6, gapMs: 2000 })),
   vieshow: new Vieshow(agent),
+  text: HOSTED_TEXT,
 })
 const boards = new Boards({ movies, boards: parseBoards(process.env.MOVIES_BOARDS) })
 const version = process.env.MOVIES_VERSION || "dev"

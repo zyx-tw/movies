@@ -1,11 +1,56 @@
 {
-  "name": "movies",
+  "name": "@zyx-tw/movies",
   "version": "0.1.0",
-  "private": true,
+  "description": "MCP server for movie showtimes and seat maps in Hsinchu and Greater Taipei (Broadway, Vieshow and atmovies), with watches for good seats, on your own machine with no account.",
+  "mcpName": "io.github.zyx-tw/movies",
   "type": "module",
   "license": "MIT",
+  "bin": {
+    "movies-mcp": "bin/movies-mcp.mjs"
+  },
+  "files": [
+    "bin/movies-mcp.mjs",
+    "lib/chrome.mjs",
+    "lib/datadir.mjs",
+    "lib/db.mjs",
+    "lib/film.mjs",
+    "lib/http.mjs",
+    "lib/mcp.mjs",
+    "lib/movies.mjs",
+    "lib/seats.mjs",
+    "lib/sources/atmovies.mjs",
+    "lib/sources/broadway.mjs",
+    "lib/sources/vieshow.mjs"
+  ],
   "engines": {
-    "node": ">=24"
+    "node": ">=22.13"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zyx-tw/movies.git"
+  },
+  "homepage": "https://github.com/zyx-tw/movies#readme",
+  "bugs": "https://github.com/zyx-tw/movies/issues",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "movies",
+    "cinema",
+    "showtimes",
+    "seats",
+    "taiwan",
+    "taipei",
+    "hsinchu",
+    "vieshow",
+    "威秀",
+    "電影",
+    "場次",
+    "claude",
+    "codex"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "start": "node app.mjs",
@@ -13,6 +58,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "zod": "^3.25.0"
+    "zod": "^3.25.0",
+    "playwright-core": "^1.65.2"
   }
 }
