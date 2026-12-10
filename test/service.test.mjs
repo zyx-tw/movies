@@ -98,6 +98,13 @@ test("showtimes joins Broadway and Vieshow, and drops their atmovies copies", as
     assert.ok(!r.showings.some((x) => x.id.startsWith("at:") && /百老匯|威秀/.test(x.cinema)))
     // Two agent jobs: the film lists of 3 Hsinchu cinemas, then 1 session list.
     assert.deepEqual(a.jobs.map((j) => j.urls.length), [3, 1])
+    // Another date reuses the film lists: only the sessions are asked.
+    await s.movies.showtimes({ film: "復仇者聯盟", city: "hsinchu", date: "2026-12-17" })
+    assert.deepEqual(a.jobs.map((j) => j.urls.length), [3, 1, 1])
+    // A cinema filter keeps only that cinema, from every source.
+    const one = await s.movies.showtimes({ film: "復仇者聯盟", city: "hsinchu", date: "2026-12-18", cinema: "巨城" })
+    assert.ok(one.showings.every((x) => x.cinema.includes("巨城")))
+    assert.equal(a.jobs.length, 3)
   } finally {
     a.stop()
   }
