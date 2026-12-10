@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.zyx-tw/movies",
+  "title": "Taiwan Movie Seats",
+  "description": "Showtimes and seat maps for cinemas in Hsinchu and Taipei, with watches for good seats.",
+  "repository": {
+    "url": "https://github.com/zyx-tw/movies",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/zyx-tw/movies",
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@zyx-tw/movies",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

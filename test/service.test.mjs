@@ -280,3 +280,133 @@ test("HTTP: health, token gate, tools, the agent loop and the public board", asy
     server.close()
   }
 })
+
+// ---- the npm package ------------------------------------------------------
+
+test("local: the instructions and tools never mention Kilo or zyx; hosted keeps them", async () => {
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js")
+  const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js")
+  const { makeServer } = await import("../lib/mcp.mjs")
+  const { HOSTED_MCP } = await import("../lib/hosted.mjs")
+  const read = async (hosted) => {
+    const client = new Client({ name: "test", version: "0" })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    await makeServer(setup().movies, "test", hosted).connect(a)
+    await client.connect(b)
+    return { client, text: JSON.stringify([client.getInstructions(), await client.listTools()]) }
+  }
+  const local = await read(null)
+  assert.deepEqual(local.text.match(/Kilo|zyx/gi), null)
+  assert.match((await read(HOSTED_MCP)).text, /Kilo/)
+  const r = await local.client.callTool({ name: "watches", arguments: {} })
+  assert.deepEqual(JSON.parse(r.content[0].text), { watches: [], reached: [] })
+})
+
+test("local: watches hands over each notice once, and the watch note names no one", async () => {
+  const s = setup()
+  const id = "bw:Zhubei:0000989:2026-12-16:09-50:0002"
+  s.movies.save([{ id, cinema: "百老匯竹北", city: "hsinchu", film: "復仇者聯盟：末日崛起", version: "數位/英文", date: "2026-12-16", time: "09:50", hall: "2廳", url: "u" }])
+  const w = s.movies.watch({ showing: id, size: 2 })
+  assert.match(w.note, /watches tool/)
+  await s.movies.check()
+  const first = s.movies.watchesAndNotices()
+  assert.equal(first.reached.length, 1)
+  assert.equal(first.reached[0].kind, "seats")
+  assert.equal(first.watches.length, 1)
+  assert.equal(s.movies.watchesAndNotices().reached.length, 0)
+})
+
+test("local: Vieshow off fails as a source with the fix, and does not pause", async () => {
+  const { VieshowOff } = await import("../lib/chrome.mjs")
+  const s = setup()
+  s.movies.vieshow = new Vieshow(new VieshowOff(), { now: () => NOW })
+  const r = await s.movies.showtimes({ film: "復仇者", city: "hsinchu", date: "2026-12-10" })
+  const vs = r.sources.find((x) => x.source === "vieshow")
+  assert.equal(vs.ok, false)
+  assert.match(vs.error, /MOVIES_VIESHOW=chrome/)
+  assert.equal(s.movies.vieshow.blocked(), "")
+  assert.equal(r.sources.find((x) => x.source === "atmovies").ok, true)
+})
+
+/** A fake playwright: one browser, pages that answer like Vieshow. */
+function fakePlaywright({ home = 200, api = 200 } = {}) {
+  const log = []
+  const page = () => ({
+    closed: false,
+    current: "about:blank",
+    async goto(url) {
+      log.push(`goto ${url}`)
+      this.current = url
+      return { status: () => home }
+    },
+    url() {
+      return this.current
+    },
+    isClosed() {
+      return this.closed
+    },
+    async waitForTimeout() {},
+    async evaluate(_fn, u) {
+      log.push(`fetch ${u}`)
+      return { status: api, body: "[]" }
+    },
+    async title() {
+      return "場次座位預覽"
+    },
+    async content() {
+      return "<html></html>"
+    },
+    async close() {
+      this.closed = true
+    },
+  })
+  const browser = { connected: true, isConnected: () => browser.connected, newContext: async () => ({ newPage: async () => page() }), close: async () => (browser.connected = false) }
+  return { log, load: async () => ({ chromium: { launch: async (o) => (log.push(`launch headless=${o.headless} ${o.channel}`), browser) } }) }
+}
+
+test("local: the Chrome agent opens a window, runs the hosted agent's jobs and reports site failures", async () => {
+  const { ChromeAgent } = await import("../lib/chrome.mjs")
+  const fake = fakePlaywright()
+  const agent = new ChromeAgent({ load: fake.load })
+  const r = await agent.run({ kind: "xhr", origin: "https://www.vscinemas.com.tw/", urls: ["https://www.vscinemas.com.tw/api/a", "https://www.vscinemas.com.tw/api/b"], gapMs: 0 })
+  assert.deepEqual(r.results.map((x) => x.status), [200, 200])
+  assert.equal(fake.log[0], "launch headless=false chrome")
+  const p = await agent.run({ kind: "page", url: "https://sales.vscinemas.com.tw/x", referer: "https://www.vscinemas.com.tw/" })
+  assert.equal(p.status, 200)
+  await agent.close()
+
+  const blocked = new ChromeAgent({ load: fakePlaywright({ home: 403 }).load })
+  await assert.rejects(blocked.run({ kind: "xhr", origin: "https://www.vscinemas.com.tw/", urls: ["u"], gapMs: 0 }), (e) => e.site === true && /403/.test(e.message))
+  await blocked.close()
+})
+
+test("local: the npm bin speaks MCP on stdio and writes nothing else to stdout", async () => {
+  const { spawn } = await import("node:child_process")
+  const os = await import("node:os")
+  const path = await import("node:path")
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "movies-bin-"))
+  const bin = new URL("../bin/movies-mcp.mjs", import.meta.url).pathname
+  const child = spawn(process.execPath, [bin], { env: { ...process.env, MOVIES_DATA: dir }, stdio: ["pipe", "pipe", "pipe"] })
+  let out = ""
+  child.stdout.on("data", (d) => (out += d))
+  const send = (m) => child.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n")
+  send({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } } })
+  send({ method: "notifications/initialized" })
+  send({ id: 2, method: "tools/list" })
+  const deadline = Date.now() + 10_000
+  while (!out.includes('"id":2') && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50))
+  child.stdin.end()
+  await new Promise((r) => child.on("close", r))
+  const lines = out.trim().split("\n").map((l) => JSON.parse(l))
+  const tools = lines.find((m) => m.id === 2).result.tools.map((t) => t.name).sort()
+  assert.deepEqual(tools, ["seats", "showtimes", "unwatch", "watch", "watches"])
+  assert.ok(fs.existsSync(path.join(dir, "movies.db")))
+  fs.rmSync(dir, { recursive: true })
+})
+
+test("local: the data directory is fixed per person and MOVIES_DATA moves it", async () => {
+  const { dataDir } = await import("../lib/datadir.mjs")
+  assert.equal(dataDir({ MOVIES_DATA: "/x" }, "linux", "/h"), "/x")
+  assert.equal(dataDir({}, "linux", "/h"), "/h/.local/share/zyx-tw-movies")
+  assert.equal(dataDir({}, "darwin", "/h"), "/h/Library/Application Support/zyx-tw-movies")
+})
