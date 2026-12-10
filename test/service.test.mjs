@@ -62,7 +62,7 @@ function setup(o = {}) {
   let now = o.now ?? NOW
   const clock = () => now
   const db = openDb(":memory:")
-  const agent = new AgentQueue({ now: clock })
+  const agent = new AgentQueue({ now: clock, graceMs: 0 })
   const bwHttp = fakeHttp([
     [/GetMovieList\/Zhubei/, JSON.parse(fx("bw-movies.json"))],
     [/GetMovieList\/Taipei/, { Data: [] }],
@@ -156,7 +156,16 @@ test("a navigation the site breaks pauses Vieshow; a browser that does not start
   }
 })
 
-test("with no agent polling, Vieshow fails at once with the fix", async () => {
+test("a job waits a moment for an agent that is coming back", async () => {
+  const agent = new AgentQueue({ graceMs: 2000, sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 20))) })
+  setTimeout(async () => {
+    const job = await agent.next(1000)
+    agent.done(job.id, { ok: true, status: 200 })
+  }, 50)
+  assert.equal((await agent.run({ kind: "page", url: "u" })).status, 200)
+})
+
+test("with no agent polling, Vieshow fails with the fix", async () => {
   const s = setup()
   await assert.rejects(s.movies.read("vs:2:1170267"), /agent is offline/)
 })
