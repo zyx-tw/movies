@@ -6,7 +6,7 @@ import { matches, normalise, versionOf } from "../lib/film.mjs"
 import { bestBlock, draw, fromBroadway, fromVieshow, score, summary } from "../lib/seats.mjs"
 import { parseFilm, parseList } from "../lib/sources/atmovies.mjs"
 import { startTime } from "../lib/sources/broadway.mjs"
-import { oldTime } from "../lib/board.mjs"
+import { oldTime, pageTime } from "../lib/board.mjs"
 
 const fx = (name) => fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8")
 
@@ -77,4 +77,6 @@ test("Broadway after-midnight times count past 24", () => {
   assert.equal(startTime("x"), "")
   assert.equal(oldTime("25:10"), "01:10隔日")
   assert.equal(oldTime("09:50"), "09:50")
+  assert.deepEqual(pageTime("2026-12-17", "00:25"), { date: "2026-12-16", time: "00:25隔日" })
+  assert.deepEqual(pageTime("2026-12-17", "16:40"), { date: "2026-12-17", time: "16:40" })
 })
