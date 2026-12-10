@@ -267,6 +267,9 @@ test("HTTP: health, token gate, tools, the agent loop and the public board", asy
     assert.ok(page.sessions.length > 0)
     assert.ok(page.sessions[0].rows)
     assert.equal(page.sessions[0].theater, "百老匯竹北")
+    // After a restart the board's age comes from the stored maps.
+    boards.updatedAt = {}
+    assert.ok((await (await fetch(base + "/v1/seats?board=avengers")).json()).updatedAt)
     // A Vieshow showing Kilo listed shows up; its map only after a read.
     s.movies.save([{ id: "vs:2:9", cinema: "新竹大遠百威秀", city: "hsinchu", film: "復仇者聯盟：末日崛起", version: "數位", date: "2026-12-16", time: "21:15", hall: "", url: "u" }])
     const v = (await (await fetch(base + "/v1/seats?board=avengers")).json()).vieshow
