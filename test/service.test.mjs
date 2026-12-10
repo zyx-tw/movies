@@ -258,6 +258,10 @@ test("HTTP: health, token gate, tools, the agent loop and the public board", asy
     assert.ok(page.sessions.length > 0)
     assert.ok(page.sessions[0].rows)
     assert.equal(page.sessions[0].theater, "百老匯竹北")
+    // A Vieshow showing Kilo listed shows up; its map only after a read.
+    s.movies.save([{ id: "vs:2:9", cinema: "新竹大遠百威秀", city: "hsinchu", film: "復仇者聯盟：末日崛起", version: "數位", date: "2026-12-16", time: "21:15", hall: "", url: "u" }])
+    const v = (await (await fetch(base + "/v1/seats?board=avengers")).json()).vieshow
+    assert.deepEqual([v.sessions.length, v.sessions[0].key, v.sessions[0].rows], [1, "vs:2:9", undefined])
     assert.equal((await fetch(base + "/v1/seats?board=nope")).status, 404)
     assert.equal((await fetch(base + "/v1/seats?board=avengers&slot=bad")).status, 400)
   } finally {
