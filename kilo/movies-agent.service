@@ -1,0 +1,13 @@
+[Unit]
+Description=movies: read Vieshow with the real Chrome and tell Kilo home about seat notices
+After=network-online.target
+
+[Service]
+EnvironmentFile=%h/.config/movies/env
+Environment=MOVIES_BROWSER_START=%h/.local/share/movies/browser-start.sh
+ExecStart=/usr/bin/node %h/.local/share/movies/movies-agent.mjs
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

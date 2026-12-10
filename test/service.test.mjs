@@ -1,0 +1,259 @@
+// The service with every source faked: no test sends a request off the machine.
+import assert from "node:assert/strict"
+import fs from "node:fs"
+import { test } from "node:test"
+import { AgentQueue } from "../lib/agent.mjs"
+import { Boards } from "../lib/board.mjs"
+import { openDb } from "../lib/db.mjs"
+import { Movies } from "../lib/movies.mjs"
+import { createServer } from "../lib/server.mjs"
+import { Atmovies } from "../lib/sources/atmovies.mjs"
+import { Broadway } from "../lib/sources/broadway.mjs"
+import { PAUSE_MS, Vieshow } from "../lib/sources/vieshow.mjs"
+
+const fx = (name) => fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8")
+const NOW = Date.parse("2026-12-10T20:00:00+08:00")
+
+/** A fake Polite: answers from fixtures by URL. */
+function fakeHttp(routes) {
+  const calls = []
+  const answer = (url) => {
+    calls.push(url)
+    for (const [re, v] of routes) if (re.test(url)) return typeof v === "function" ? v(url) : v
+    throw new Error(`no fake for ${url}`)
+  }
+  return { calls, json: async (_s, url) => answer(url), text: async (_s, url) => answer(url), sentLastHour: () => calls.length }
+}
+
+const vsSeats = fx("vs-seats.html")
+// The same hall with every seat free: the real page has its middle rows sold out.
+const vsEmpty = vsSeats.replaceAll("label label-danger", "label label-info")
+const VS_MOVIES = [
+  { strText: "(3D 數位)復仇者聯盟：末日崛起", strValue: "HO00018010" },
+  { strText: "(數位)沙丘：第三部", strValue: "HO00018066" },
+]
+const VS_SESSIONS = [
+  { strValue: "cinemacode=2&txtSessionId=1170267", strText: "16:40" },
+  { strValue: "cinemacode=2&txtSessionId=1170265", strText: "00:25" },
+]
+
+/** A fake kilo agent: polls the queue and answers like the real browser would. */
+function fakeAgent(agent, { page = () => ({ ok: true, status: 200, final_url: "x", title: "場次座位預覽", html: vsEmpty }) } = {}) {
+  const jobs = []
+  let stop = false
+  ;(async () => {
+    while (!stop) {
+      const job = await agent.next(20)
+      if (!job) continue
+      jobs.push(job)
+      if (job.kind === "xhr") {
+        const results = job.urls.map((u) => ({
+          status: 200,
+          body: JSON.stringify(u.includes("GetLstDicMovie") ? (u.endsWith("cinema=2%7CHS") ? VS_MOVIES : []) : VS_SESSIONS),
+        }))
+        agent.done(job.id, { ok: true, results })
+      } else agent.done(job.id, page(job))
+    }
+  })()
+  return { jobs, stop: () => (stop = true) }
+}
+
+function setup(o = {}) {
+  let now = o.now ?? NOW
+  const clock = () => now
+  const db = openDb(":memory:")
+  const agent = new AgentQueue({ now: clock })
+  const bwHttp = fakeHttp([
+    [/GetMovieList\/Zhubei/, JSON.parse(fx("bw-movies.json"))],
+    [/GetMovieList\/Taipei/, { Data: [] }],
+    [/GetMovieAlltime/, JSON.parse(fx("bw-times.json"))],
+    [/GetSeatView/, o.bwSeats ?? JSON.parse(fx("bw-seats.json"))],
+  ])
+  const atHttp = fakeHttp([
+    [/\/movie\/(now|next)\//, fx("at-now.html")],
+    [/\/showtime\//, fx("at-film-a35.html")],
+  ])
+  const vieshow = new Vieshow(agent, { now: clock })
+  const movies = new Movies({ db, broadway: new Broadway(bwHttp, "https://bw.test"), atmovies: new Atmovies(atHttp, "https://at.test"), vieshow, now: clock })
+  return { db, agent, movies, vieshow, bwHttp, atHttp, tick: (ms) => (now += ms) }
+}
+
+test("showtimes joins Broadway and Vieshow, and drops their atmovies copies", async () => {
+  const s = setup({ now: Date.parse("2026-12-16T08:00:00+08:00") })
+  const a = fakeAgent(s.agent)
+  try {
+    const r = await s.movies.showtimes({ film: "復仇者聯盟", city: "hsinchu", date: "2026-12-16" })
+    assert.ok(r.sources.every((x) => x.ok), JSON.stringify(r.sources))
+    const bw = r.showings.filter((x) => x.id.startsWith("bw:"))
+    const vs = r.showings.filter((x) => x.id.startsWith("vs:"))
+    assert.ok(bw.length > 0)
+    assert.equal(vs.length, 2)
+    const v = vs.find((x) => x.id === "vs:2:1170267")
+    assert.equal(v.version, "3D 數位")
+    assert.equal(v.time, "16:40")
+    // Listed under 12-16, it starts after midnight.
+    const late = vs.find((x) => x.id === "vs:2:1170265")
+    assert.deepEqual([late.date, late.time], ["2026-12-17", "00:25"])
+    // atmovies answered for today, but its Broadway and Vieshow rows are dropped.
+    assert.ok(!r.showings.some((x) => x.id.startsWith("at:") && /百老匯|威秀/.test(x.cinema)))
+    // Two agent jobs: the film lists of 3 Hsinchu cinemas, then 1 session list.
+    assert.deepEqual(a.jobs.map((j) => j.urls.length), [3, 1])
+  } finally {
+    a.stop()
+  }
+})
+
+test("seats reads a Vieshow showing through the agent and finds the best block", async () => {
+  const s = setup()
+  const a = fakeAgent(s.agent)
+  try {
+    s.movies.save([{ id: "vs:2:1170267", cinema: "新竹大遠百威秀", city: "hsinchu", film: "復仇者聯盟：末日崛起", version: "3D 數位", date: "2026-12-16", time: "16:40", hall: "", url: "u" }])
+    const r = await s.movies.seats({ showing: "vs:2:1170267", size: 2 })
+    assert.equal(r.free, 237)
+    assert.equal(r.best_block.seats.length, 2)
+    assert.equal(a.jobs[0].kind, "page")
+    assert.equal(a.jobs[0].referer, "https://www.vscinemas.com.tw/")
+    assert.equal(s.movies.showing("vs:2:1170267").hall, "第8廳")
+  } finally {
+    a.stop()
+  }
+})
+
+test("a Vieshow page that is not the preview pauses Vieshow for an hour", async () => {
+  const s = setup()
+  const a = fakeAgent(s.agent, { page: () => ({ ok: true, status: 200, final_url: "https://www.vscinemas.com.tw/", title: "home", html: "<html></html>" }) })
+  try {
+    await assert.rejects(s.movies.read("vs:2:1170267"), /paused for an hour/)
+    await assert.rejects(s.movies.read("vs:2:1170267"), /paused until/)
+    assert.equal(a.jobs.length, 1)
+    s.tick(PAUSE_MS + 1)
+    await s.movies.read("vs:2:1170267").catch(() => {})
+    assert.equal(a.jobs.length, 2)
+  } finally {
+    a.stop()
+  }
+})
+
+test("a navigation the site breaks pauses Vieshow; a browser that does not start does not", async () => {
+  const s = setup()
+  let answer = { ok: false, error: "the browser did not start: x" }
+  const a = fakeAgent(s.agent, { page: () => answer })
+  try {
+    await assert.rejects(s.movies.read("vs:2:1170267"), /browser did not start/)
+    assert.equal(s.vieshow.blocked(), "")
+    answer = { ok: false, site: true, error: "net::ERR_HTTP_RESPONSE_CODE_FAILURE" }
+    await assert.rejects(s.movies.read("vs:2:1170267"), /paused for an hour/)
+    assert.match(s.vieshow.blocked(), /paused until/)
+  } finally {
+    a.stop()
+  }
+})
+
+test("with no agent polling, Vieshow fails at once with the fix", async () => {
+  const s = setup()
+  await assert.rejects(s.movies.read("vs:2:1170267"), /agent is offline/)
+})
+
+test("a Vieshow watch: one at a time, every 15 minutes, and on-demand reads answer from the last read", async () => {
+  const s = setup()
+  const a = fakeAgent(s.agent)
+  try {
+    const base = { cinema: "新竹大遠百威秀", city: "hsinchu", film: "復仇者聯盟：末日崛起", version: "3D 數位", date: "2026-12-16", hall: "", url: "u" }
+    s.movies.save([{ ...base, id: "vs:2:1", time: "16:40" }, { ...base, id: "vs:2:2", time: "19:40" }])
+    s.movies.watch({ showing: "vs:2:1", size: 2 })
+    assert.throws(() => s.movies.watch({ showing: "vs:2:2" }), /one Vieshow showing is watched at a time/)
+    await s.movies.check()
+    assert.equal(a.jobs.length, 1)
+    await s.movies.check() // not due yet
+    assert.equal(a.jobs.length, 1)
+    // On demand while the watch runs: no new page load, the last read with a note.
+    const r = await s.movies.seats({ showing: "vs:2:1" })
+    assert.equal(a.jobs.length, 1)
+    assert.match(r.notes[0], /watch on vs:2:1 is running/)
+    await assert.rejects(s.movies.seats({ showing: "vs:2:2" }), /no earlier read/)
+    s.tick(15 * 60_000)
+    await s.movies.check()
+    assert.equal(a.jobs.length, 2)
+    // One notice for the first time good seats were free, none for the second read.
+    const n = s.movies.offer()
+    assert.equal(n.length, 1)
+    assert.match(n[0].text, /好位通知/)
+    s.movies.unwatch({ showing: "vs:2:1" })
+    assert.equal(s.vieshow.watching, null)
+  } finally {
+    a.stop()
+  }
+})
+
+test("a Broadway watch tells Kilo again only after the seats were gone, and ends at the start", async () => {
+  const full = JSON.parse(fx("bw-seats.json"))
+  const soldOut = { status: true, Data: full.Data.map((r) => ({ ...r, cols: r.cols.map((c) => ({ ...c, seatkind: c.seatkind === "0" ? "1" : c.seatkind })) })) }
+  let answer = full
+  const s = setup({ bwSeats: undefined })
+  s.movies.broadway.http = fakeHttp([[/GetSeatView/, () => answer]])
+  const id = "bw:Zhubei:0000989:2026-12-16:09-50:0002"
+  s.movies.save([{ id, cinema: "百老匯竹北", city: "hsinchu", film: "復仇者聯盟：末日崛起", version: "數位/英文", date: "2026-12-16", time: "09:50", hall: "2廳", url: "u" }])
+  s.movies.watch({ showing: id, size: 2 })
+  await s.movies.check()
+  const first = s.movies.offer()
+  assert.equal(first.length, 1, JSON.stringify(first))
+  s.movies.ack(first.map((n) => n.id))
+  answer = soldOut
+  s.tick(5 * 60_000)
+  await s.movies.check()
+  answer = full
+  s.tick(5 * 60_000)
+  await s.movies.check()
+  s.tick(5 * 60_000)
+  await s.movies.check()
+  const again = s.movies.offer()
+  assert.equal(again.length, 1)
+  s.movies.ack(again.map((n) => n.id))
+  s.tick(7 * 24 * 3600_000)
+  await s.movies.check()
+  const end = s.movies.offer()
+  assert.equal(end.at(-1).kind, "ended")
+  assert.equal(s.movies.watches().length, 0)
+})
+
+test("HTTP: health, token gate, tools, the agent loop and the public board", async () => {
+  const s = setup({ now: Date.parse("2026-12-15T12:00:00+08:00") })
+  const boards = new Boards({ movies: s.movies, boards: { avengers: { film: "復仇者聯盟：末日崛起", cinemas: ["bw:Zhubei"] } } })
+  await boards.tick()
+  const server = createServer({ movies: s.movies, agent: s.agent, boards, token: "t", pollMs: 50 })
+  await new Promise((r) => server.listen(0, "127.0.0.1", r))
+  const base = `http://127.0.0.1:${server.address().port}`
+  const post = (path, body, token = "t") =>
+    fetch(base + path, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(token && { authorization: `Bearer ${token}` }) },
+      body: JSON.stringify(body),
+    })
+  try {
+    assert.equal((await fetch(base + "/healthz")).status, 200)
+    assert.equal((await post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" }, "")).status, 401)
+    const list = await (await post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" })).json()
+    assert.deepEqual(list.result.tools.map((t) => t.name).sort(), ["seats", "showtimes", "unwatch", "watch", "watches"])
+
+    // The agent long-polls and gets nothing; a notice comes back at once.
+    assert.deepEqual(await (await post("/api/agent/next", {})).json(), { job: null, notices: [] })
+    s.movies.notice({ id: 1, showing_id: "x" }, "seats", "hello")
+    const got = await (await post("/api/agent/next", {})).json()
+    assert.equal(got.notices[0].text, "hello")
+    assert.deepEqual(await (await post("/api/ack", { ids: [got.notices[0].id] })).json(), { acked: 1 })
+
+    // The board: public, read only, the old page's shape.
+    const b = await fetch(base + "/v1/seats?board=avengers&theater=all&date=all&slot=all&watch=1")
+    assert.equal(b.status, 200)
+    assert.equal(b.headers.get("access-control-allow-origin"), "*")
+    const page = await b.json()
+    assert.equal(page.mode, "minute")
+    assert.ok(page.sessions.length > 0)
+    assert.ok(page.sessions[0].rows)
+    assert.equal(page.sessions[0].theater, "百老匯竹北")
+    assert.equal((await fetch(base + "/v1/seats?board=nope")).status, 404)
+    assert.equal((await fetch(base + "/v1/seats?board=avengers&slot=bad")).status, 400)
+  } finally {
+    server.close()
+  }
+})

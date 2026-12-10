@@ -1,0 +1,9 @@
+{
+  "name": "movies-agent",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}
