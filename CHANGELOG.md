@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/zyx-tw/movies/compare/v0.1.0...v0.2.0) (2026-12-10)
+
+
+### Features
+
+* publish as an npm package that runs locally over stdio ([#11](https://github.com/zyx-tw/movies/issues/11)) ([fbb9f5e](https://github.com/zyx-tw/movies/commit/fbb9f5e5e251e8941679ecc0a91ccf080b53237d))
+
 ## 0.1.0 (2026-12-10)
 
 
