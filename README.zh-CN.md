@@ -4,7 +4,7 @@
 
 <h1>movies</h1>
 
-<p><strong>查新竹与台北电影场次、看座位图、盯好位子的 MCP server。</strong></p>
+<p><strong>查新竹、桃园与台北电影场次、看座位图、盯好位子的 MCP server。</strong></p>
 
 [![CI](https://img.shields.io/github/actions/workflow/status/zyx-tw/movies/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/zyx-tw/movies/actions)
 [![npm](https://img.shields.io/npm/v/@zyx-tw/movies?style=flat-square)](https://www.npmjs.com/package/@zyx-tw/movies)
@@ -25,11 +25,11 @@ seats { "showing": "vs:2:1170267" }
   free 142, sold 95, best block: none in the middle rows
 ```
 
-给想让 agent 帮忙挑新竹或台北电影场次的人。agent 会列出各影城的场次、读座位图，好位子空出来时通知你。票还是你自己买。它在你的电脑上运行，不用帐号，也不用 API key。
+给想让 agent 帮忙挑新竹、桃园或台北电影场次的人。agent 会列出各影城的场次、读座位图，好位子空出来时通知你。票还是你自己买。它在你的电脑上运行，不用帐号，也不用 API key。
 
 ## 功能
 
-- **跨影城场次**：百老汇与威秀从官网读，其他影城从开眼电影网读(只有今天)。
+- **跨影城场次**：百老汇、新光与威秀从官网读，其他影城从开眼电影网读(只有今天)。
 - **座位图**：空位、已售与轮椅位，加上最好的空位与最好的连号区块。
 - **盯场次**：`watches` 工具在有连号好位子时通知一次，位子没了又空出来才再通知。
 - **用你自己的 Chrome 读威秀**：威秀有防机器人保护，所以预设关闭。打开后，server 会在你电脑上的 Chrome 窗口里，用人的速度读威秀。
@@ -93,7 +93,7 @@ It only reads public pages. It never logs in, picks seats or buys a ticket.
 ```
 
 > [!NOTE]
-> **只有 client 在跑时才会盯场次。** 没有背景服务。server 运行时，每 5 分钟查一次百老汇，每 15 分钟查一次威秀。问 agent「有好位子了吗？」，它会调用 `watches`。
+> **只有 client 在跑时才会盯场次。** 没有背景服务。server 运行时，每 5 分钟查一次百老汇与新光，每 15 分钟查一次威秀。问 agent「有好位子了吗？」，它会调用 `watches`。
 
 ## 使用方式
 
@@ -108,7 +108,7 @@ It only reads public pages. It never logs in, picks seats or buys a ticket.
 
 | 工具 | 作用 | 写入？ |
 |------|------|--------|
-| `showtimes` | 某部电影在 `hsinchu` 或 `taipei` 某天的场次：影城、版本、时间、影厅、有没有座位图，以及哪些来源有回应 | 读 |
+| `showtimes` | 某部电影在 `hsinchu`、`taoyuan` 或 `taipei` 某天的场次：影城、版本或厅别(Dolby Cinema、IMAX)、时间、影厅、有没有座位图，以及哪些来源有回应 | 读 |
 | `seats` | 一个场次的座位图：数量、最好的空位、最好的连号区块，以及文字版座位图 | 读 |
 | `watch` | 持续检查一个场次有没有 `size` 个连号好位子 | 写 |
 | `watches` | 运行中的盯场次与最后结果，每则新通知只给一次 | 写 |
@@ -119,8 +119,9 @@ It only reads public pages. It never logs in, picks seats or buys a ticket.
 | 影城 | 场次 | 座位图 | 方式 |
 |------|------|--------|------|
 | 百老汇 | 竹北、公馆 | 有 | 官网公开 API |
-| 威秀 | 新竹 3 家、大台北 10 家 | 有 | `MOVIES_VIESHOW=chrome` 时，在 Chrome 窗口读官网 |
-| 其他(秀泰、美丽华、国宾、新光、乐声等) | 今天 | 没有，要登录 | 开眼电影网 |
+| 新光 | 桃园青埔、台北狮子林、台北天母 | 有 | 官网公开页面 |
+| 威秀 | 新竹 3 家、桃园 2 家、大台北 10 家 | 有 | `MOVIES_VIESHOW=chrome` 时，在 Chrome 窗口读官网 |
+| 其他(秀泰、美丽华、国宾、乐声等) | 今天 | 没有，要登录 | 开眼电影网 |
 
 ## 设置
 
@@ -138,15 +139,16 @@ It only reads public pages. It never logs in, picks seats or buys a ticket.
 flowchart LR
   A[MCP client] -- stdio --> B[npx @zyx-tw/movies] --> C[Broadway]
   B --> D[atmovies]
+  B --> G[Shin Kong]
   B -- Chrome window, opt in --> F[Vieshow]
   B --> E[(movies.db on your machine)]
 ```
 
-百老汇最多每秒 1 次请求，开眼电影网每分钟几次，并缓存 1 小时。威秀一次只读一页，间隔 3 秒。盯场次时每 15 分钟读 1 页，期间不做其他威秀读取。威秀回传的不是预期页面时，威秀暂停 1 小时。server 不登录、不选位，也不买票。
+百老汇最多每秒 1 次请求，新光每 2 秒 1 次，开眼电影网每分钟几次，并缓存 1 小时。威秀一次只读一页，间隔 3 秒。盯场次时每 15 分钟读 1 页，期间不做其他威秀读取。威秀回传的不是预期页面时，威秀暂停 1 小时。server 不登录、不选位，也不买票。
 
 ## 限制
 
-- **座位图**只有百老汇与威秀有。其他影城要登录才看得到座位。
+- **座位图**只有百老汇、新光与威秀有。其他影城要登录才看得到座位。
 - **开眼电影网**只列今天。
 - **秀泰**有公开 API，但条款禁止未经同意截取数据，所以不使用。
 - **威秀**需要有 Chrome 的桌面电脑。没有屏幕的 server 读不到。

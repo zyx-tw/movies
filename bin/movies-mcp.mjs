@@ -13,6 +13,7 @@ import { makeServer } from "../lib/mcp.mjs"
 import { Movies } from "../lib/movies.mjs"
 import { Atmovies } from "../lib/sources/atmovies.mjs"
 import { Broadway } from "../lib/sources/broadway.mjs"
+import { ShinKong } from "../lib/sources/shinkong.mjs"
 import { Vieshow } from "../lib/sources/vieshow.mjs"
 
 const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"))
@@ -37,6 +38,7 @@ const agent = env.MOVIES_VIESHOW === "chrome" ? new ChromeAgent({ executablePath
 const movies = new Movies({
   db,
   broadway: new Broadway(new Polite({ perMinute: 30, gapMs: 1000, maxWaitMs: 120_000 })),
+  shinkong: new ShinKong(new Polite({ perMinute: 12, gapMs: 2000, maxWaitMs: 60_000 })),
   atmovies: new Atmovies(new Polite({ perMinute: 6, gapMs: 2000 })),
   vieshow: new Vieshow(agent),
 })

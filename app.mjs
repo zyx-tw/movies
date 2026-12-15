@@ -11,6 +11,7 @@ import { Movies } from "./lib/movies.mjs"
 import { createServer } from "./lib/server.mjs"
 import { Atmovies } from "./lib/sources/atmovies.mjs"
 import { Broadway } from "./lib/sources/broadway.mjs"
+import { ShinKong } from "./lib/sources/shinkong.mjs"
 import { Vieshow } from "./lib/sources/vieshow.mjs"
 
 const data = process.env.MOVIES_DATA || "./data"
@@ -21,6 +22,7 @@ const movies = new Movies({
   db,
   // Broadway: the old service's pace, 1 s apart. atmovies: a few pages, cached for an hour.
   broadway: new Broadway(new Polite({ perMinute: 30, gapMs: 1000, maxWaitMs: 120_000 })),
+  shinkong: new ShinKong(new Polite({ perMinute: 12, gapMs: 2000, maxWaitMs: 60_000 })),
   atmovies: new Atmovies(new Polite({ perMinute: 6, gapMs: 2000 })),
   vieshow: new Vieshow(agent),
   text: HOSTED_TEXT,

@@ -3,9 +3,10 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import { test } from "node:test"
 import { matches, normalise, versionOf } from "../lib/film.mjs"
-import { bestBlock, draw, fromBroadway, fromVieshow, score, summary } from "../lib/seats.mjs"
+import { bestBlock, draw, fromBroadway, fromShinKong, fromVieshow, score, summary } from "../lib/seats.mjs"
 import { parseFilm, parseList } from "../lib/sources/atmovies.mjs"
 import { startTime } from "../lib/sources/broadway.mjs"
+import { fullDate, parseSessions } from "../lib/sources/shinkong.mjs"
 import { oldTime, pageTime } from "../lib/board.mjs"
 
 const fx = (name) => fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8")
@@ -79,4 +80,36 @@ test("Broadway after-midnight times count past 24", () => {
   assert.equal(oldTime("09:50"), "09:50")
   assert.deepEqual(pageTime("2026-12-17", "00:25"), { date: "2026-12-16", time: "00:25隔日" })
   assert.deepEqual(pageTime("2026-12-17", "16:40"), { date: "2026-12-17", time: "16:40" })
+})
+
+test("Shin Kong showtimes: the hall type, the date with its year and the session", () => {
+  const all = parseSessions(fx("sk-sessions.html"), "2026-12-15")
+  const dolby = all.filter((s) => s.film === "沙丘：第三部" && s.version === "Dolby Cinema" && s.date === "2026-12-16")
+  assert.deepEqual(dolby.map((s) => [s.time, s.film_id, s.session]), [["12:25", "HO00005075", "378363"], ["18:40", "HO00005075", "378364"]])
+  assert.ok(all.some((s) => s.version === "B.O.X"))
+  assert.equal(parseSessions("<html>home</html>", "2026-12-15"), null)
+  assert.equal(fullDate("01-02", "2026-12-30"), "2027-01-02")
+  assert.equal(fullDate("12-31", "2027-01-01"), "2026-12-31")
+})
+
+test("Shin Kong seat page: counts match the page, front row first", () => {
+  const map = fromShinKong(fx("sk-seats.html"))
+  assert.deepEqual([map.free, map.sold, map.wheel, map.hall], [147, 182, 5, "Dolby"])
+  assert.equal(map.rows[0].r, "A")
+  assert.equal(map.rows.at(-1).r, "L")
+  assert.ok(map.rows.every((r) => r.s.length === r.n.length))
+  // Another page, or a map that disagrees with the page's own count, is a failure.
+  assert.equal(fromShinKong("<html>home</html>"), null)
+  assert.equal(fromShinKong(fx("sk-seats.html").replace("剩 147 座位", "剩 146 座位")), null)
+})
+
+test("Shin Kong sofa halls: 2 seats side by side are always one box", () => {
+  const map = fromShinKong(fx("sk-seats-box.html"))
+  assert.equal(map.free, 26)
+  for (const row of map.rows) {
+    for (let x = 0; x + 1 < row.s.length; x++) {
+      if (row.s[x] === "+" || row.s[x + 1] === "+" || !row.n[x] || !row.n[x + 1]) continue
+      assert.equal(Math.ceil(row.n[x] / 2), Math.ceil(row.n[x + 1] / 2), `${row.r} ${row.n[x]} ${row.n[x + 1]}`)
+    }
+  }
 })
