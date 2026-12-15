@@ -9,6 +9,7 @@ import { Movies } from "../lib/movies.mjs"
 import { createServer } from "../lib/server.mjs"
 import { Atmovies } from "../lib/sources/atmovies.mjs"
 import { Broadway } from "../lib/sources/broadway.mjs"
+import { ShinKong } from "../lib/sources/shinkong.mjs"
 import { PAUSE_MS, Vieshow } from "../lib/sources/vieshow.mjs"
 
 const fx = (name) => fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8")
@@ -73,9 +74,13 @@ function setup(o = {}) {
     [/\/movie\/(now|next)\//, fx("at-now.html")],
     [/\/showtime\//, fx("at-film-a35.html")],
   ])
+  const skHttp = fakeHttp([
+    [/\/Sessions\//, o.skSessions ?? fx("sk-sessions.html")],
+    [/\/Booking\//, fx("sk-seats.html")],
+  ])
   const vieshow = new Vieshow(agent, { now: clock })
-  const movies = new Movies({ db, broadway: new Broadway(bwHttp, "https://bw.test"), atmovies: new Atmovies(atHttp, "https://at.test"), vieshow, now: clock })
-  return { db, agent, movies, vieshow, bwHttp, atHttp, tick: (ms) => (now += ms) }
+  const movies = new Movies({ db, broadway: new Broadway(bwHttp, "https://bw.test"), shinkong: new ShinKong(skHttp, "https://sk.test"), atmovies: new Atmovies(atHttp, "https://at.test"), vieshow, now: clock })
+  return { db, agent, movies, vieshow, bwHttp, skHttp, atHttp, tick: (ms) => (now += ms) }
 }
 
 test("showtimes joins Broadway and Vieshow, and drops their atmovies copies", async () => {
@@ -108,6 +113,38 @@ test("showtimes joins Broadway and Vieshow, and drops their atmovies copies", as
   } finally {
     a.stop()
   }
+})
+
+test("Taoyuan: Shin Kong by hall type with seats and a watch, both Vieshow cinemas asked", async () => {
+  const s = setup({ now: Date.parse("2026-12-15T18:00:00+08:00") })
+  const a = fakeAgent(s.agent)
+  try {
+    const r = await s.movies.showtimes({ film: "沙丘", city: "taoyuan", date: "2026-12-16" })
+    assert.ok(r.sources.every((x) => x.ok), JSON.stringify(r.sources))
+    assert.deepEqual(a.jobs[0].urls.map((u) => decodeURIComponent(u.split("cinema=")[1])), ["20|TY", "33|TG"])
+    const dolby = r.showings.filter((x) => x.version === "Dolby Cinema")
+    assert.deepEqual(dolby.map((x) => [x.id, x.cinema, x.time, x.seat_map]), [
+      ["sk:1004:HO00005075:378363", "桃園青埔新光影城", "12:25", "yes"],
+      ["sk:1004:HO00005075:378364", "桃園青埔新光影城", "18:40", "yes"],
+    ])
+    const seats = await s.movies.seats({ showing: dolby[0].id })
+    assert.equal(seats.free, 147)
+    assert.equal(seats.showing.hall, "Dolby")
+    assert.equal(s.movies.watch({ showing: dolby[1].id }).every_minutes, 5)
+    // The name atmovies uses finds the cinema too.
+    const byName = await s.movies.showtimes({ film: "沙丘", city: "taoyuan", date: "2026-12-16", cinema: "桃園新光影城" })
+    assert.ok(byName.showings.length > 0)
+  } finally {
+    a.stop()
+  }
+})
+
+test("a Shin Kong page that is not the showtimes is a named failure", async () => {
+  const s = setup({ now: Date.parse("2026-12-15T18:00:00+08:00"), skSessions: "<html>home</html>" })
+  const r = await s.movies.showtimes({ film: "沙丘", city: "taoyuan", date: "2026-12-16", cinema: "青埔" })
+  const sk = r.sources.find((x) => x.source === "shinkong")
+  assert.equal(sk.ok, false)
+  assert.match(r.notes.join(" "), /failed/)
 })
 
 test("seats reads a Vieshow showing through the agent and finds the best block", async () => {
@@ -409,4 +446,21 @@ test("local: the data directory is fixed per person and MOVIES_DATA moves it", a
   assert.equal(dataDir({ MOVIES_DATA: "/x" }, "linux", "/h"), "/x")
   assert.equal(dataDir({}, "linux", "/h"), "/h/.local/share/zyx-tw-movies")
   assert.equal(dataDir({}, "darwin", "/h"), "/h/Library/Application Support/zyx-tw-movies")
+})
+
+test("a cookie hop follows one redirect on the same host with its cookies, and no other host", async () => {
+  const { Polite } = await import("../lib/http.mjs")
+  const seen = []
+  const site = (location) => async (url, init) => {
+    seen.push([url, init.headers.cookie ?? ""])
+    if (seen.length % 2) return new Response(null, { status: 302, headers: { location, "set-cookie": "sid=1; path=/; HttpOnly" } })
+    return new Response("the page")
+  }
+  const http = new Polite({ fetch: site("/b"), gapMs: 0 })
+  assert.equal(await http.text("x", "https://x.test/a", { cookieHop: true }), "the page")
+  assert.deepEqual(seen, [["https://x.test/a", ""], ["https://x.test/b", "sid=1"]])
+  seen.length = 0
+  const away = new Polite({ fetch: site("https://other.test/"), gapMs: 0 })
+  await assert.rejects(away.text("x", "https://x.test/a", { cookieHop: true }), /redirected to other.test/)
+  assert.equal(seen.length, 1)
 })
