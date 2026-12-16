@@ -26,6 +26,8 @@ jobs:
       matrix:
         node: [22, 24]
     steps:
+      - if: matrix.node == 24
+        run: exit 1 # negative test: promote must not run
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
