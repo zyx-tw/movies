@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/zyx-tw/movies/compare/v0.2.0...v0.3.0) (2026-12-16)
+
+
+### Features
+
+* add Taoyuan, and read Shin Kong showings and seat maps from its own site ([#15](https://github.com/zyx-tw/movies/issues/15)) ([5ba50da](https://github.com/zyx-tw/movies/commit/5ba50da598ee77bbf5d29f4d4deeb672f0f4d604))
+
 ## [0.2.0](https://github.com/zyx-tw/movies/compare/v0.1.0...v0.2.0) (2026-12-10)
 
 
