@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.3.0](https://github.com/zyx-tw/movies/compare/v0.2.0...v0.3.0) (2026-12-21)
+
+
+### ⚠ BREAKING CHANGES
+
+* a tool call with arguments the tool does not define is refused instead of silently ignored.
+
+### Features
+
+* add Taoyuan, and read Shin Kong showings and seat maps from its own site ([#15](https://github.com/zyx-tw/movies/issues/15)) ([5ba50da](https://github.com/zyx-tw/movies/commit/5ba50da598ee77bbf5d29f4d4deeb672f0f4d604))
+* serve MCP 2026-07-28 next to 2025 and align tools with the MCP standard ([#20](https://github.com/zyx-tw/movies/issues/20)) ([8c7aef4](https://github.com/zyx-tw/movies/commit/8c7aef4fe284e55607502af31b678e59a273c2a3))
+
+
+### Bug fixes
+
+* **deps:** upgrade zod to 4.6.7 ([#19](https://github.com/zyx-tw/movies/issues/19)) ([7da581e](https://github.com/zyx-tw/movies/commit/7da581ec42e2c2cdba1fe7b890d42938e6161b25))
+
 ## [0.2.0](https://github.com/zyx-tw/movies/compare/v0.1.0...v0.2.0) (2026-12-10)
 
 
