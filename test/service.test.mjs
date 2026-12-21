@@ -318,11 +318,65 @@ test("HTTP: health, token gate, tools, the agent loop and the public board", asy
   }
 })
 
+test("MCP standard: both protocol eras, no echoed version, strict tools, a 401 challenge", async () => {
+  const s = setup()
+  const boards = new Boards({ movies: s.movies, boards: {} })
+  const server = createServer({ movies: s.movies, agent: s.agent, boards, token: "t", version: "1.2.3", pollMs: 50 })
+  await new Promise((r) => server.listen(0, "127.0.0.1", r))
+  const url = `http://127.0.0.1:${server.address().port}/mcp`
+  const META = {
+    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+    "io.modelcontextprotocol/clientInfo": { name: "t", version: "0" },
+    "io.modelcontextprotocol/clientCapabilities": {},
+  }
+  const rpc = async (method, params, headers = {}, token = "t") => {
+    const r = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(token && { authorization: `Bearer ${token}` }), ...headers },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    })
+    return { status: r.status, headers: r.headers, body: await r.json().catch(() => null) }
+  }
+  const modern = (method, params = {}) =>
+    rpc(method, { ...params, _meta: META }, { "mcp-protocol-version": "2026-07-28", "mcp-method": method, ...(params.name && { "mcp-name": params.name }) })
+  try {
+    const init = (v) => rpc("initialize", { protocolVersion: v, capabilities: {}, clientInfo: { name: "t", version: "0" } })
+    assert.equal((await init("2025-11-25")).body.result.protocolVersion, "2025-11-25")
+    assert.equal((await init("1999-01-01")).body.result.protocolVersion, "2025-11-25")
+    assert.equal((await init("2025-11-25")).body.result.serverInfo.version, "1.2.3")
+    assert.equal((await rpc("tools/list", {}, { "mcp-protocol-version": "1999-01-01" })).status, 400)
+
+    const discover = await modern("server/discover")
+    assert.deepEqual(discover.body.result.supportedVersions, ["2026-07-28"])
+    const { tools } = (await modern("tools/list")).body.result
+    for (const t of tools) {
+      assert.ok(t.title, `${t.name} has a title`)
+      assert.equal(typeof t.annotations.readOnlyHint, "boolean", `${t.name} readOnlyHint`)
+      assert.equal(typeof t.annotations.destructiveHint, "boolean", `${t.name} destructiveHint`)
+      assert.equal(t.inputSchema.additionalProperties, false, `${t.name} refuses extra arguments`)
+    }
+    assert.equal((await modern("tools/call", { name: "watches", arguments: {} })).body.result.isError, undefined)
+
+    const unknown = await rpc("tools/call", { name: "nope", arguments: {} }, { "mcp-protocol-version": "2025-11-25" })
+    assert.equal(unknown.body.error.code, -32602)
+    const extra = await rpc("tools/call", { name: "watches", arguments: { bogus: 1 } }, { "mcp-protocol-version": "2025-11-25" })
+    assert.equal(extra.body.result.isError, true)
+
+    const none = await rpc("tools/list", {}, {}, "")
+    assert.equal(none.status, 401)
+    assert.equal(none.headers.get("www-authenticate"), 'Bearer realm="movies"')
+    const bad = await rpc("tools/list", {}, {}, "wrong")
+    assert.match(bad.headers.get("www-authenticate"), /error="invalid_token"/)
+  } finally {
+    server.close()
+  }
+})
+
 // ---- the npm package ------------------------------------------------------
 
 test("local: the instructions and tools never mention Kilo or zyx; hosted keeps them", async () => {
-  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js")
-  const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js")
+  const { Client } = await import("@modelcontextprotocol/client")
+  const { InMemoryTransport } = await import("@modelcontextprotocol/server")
   const { makeServer } = await import("../lib/mcp.mjs")
   const { HOSTED_MCP } = await import("../lib/hosted.mjs")
   const read = async (hosted) => {

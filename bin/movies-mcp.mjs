@@ -4,7 +4,7 @@
 // protocol; every log goes to stderr.
 import fs from "node:fs"
 import path from "node:path"
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
+import { serveStdio } from "@modelcontextprotocol/server/stdio"
 import { ChromeAgent, VieshowOff } from "../lib/chrome.mjs"
 import { dataDir } from "../lib/datadir.mjs"
 import { openDb } from "../lib/db.mjs"
@@ -42,7 +42,8 @@ const movies = new Movies({
   atmovies: new Atmovies(new Polite({ perMinute: 6, gapMs: 2000 })),
   vieshow: new Vieshow(agent),
 })
-await makeServer(movies, pkg.version).connect(new StdioServerTransport())
+// serveStdio picks the protocol era from the first message: 2025 initialize or 2026-07-28 server/discover.
+serveStdio(() => makeServer(movies, pkg.version))
 console.error(`movies ${pkg.version} on stdio, data in ${dir}, Vieshow ${agent instanceof ChromeAgent ? "on" : "off"}`)
 
 let ticking = false
