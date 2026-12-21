@@ -7,7 +7,8 @@ Rules for changing this repository.
 - `bin/movies-mcp.mjs`: the npm package `@zyx-tw/movies`: the MCP server over stdio on a person's own machine, with its own minute tick for watches.
 - `app.mjs`: reads the environment, starts the hosted service and the minute tick (watches, then boards).
 - `lib/server.mjs`: HTTP: `/healthz`, public `GET /v1/seats`, and `/mcp`, `/api/agent/next`, `/api/agent/done`, `/api/ack` behind `MOVIES_TOKEN`.
-- `lib/mcp.mjs`: the MCP tools and the instructions an agent reads. Its default wording is the npm package's.
+- `lib/mcp.mjs`: the MCP tools and the instructions an agent reads. Its default wording is the npm package's. Every tool has a title, `readOnlyHint` and `destructiveHint`, and a `z.strictObject` input that refuses extra arguments.
+- `lib/mcp-http.mjs`: one stateless `/mcp` for MCP 2026-07-28 (`server/discover`) and the 2025 `initialize` era.
 - `lib/hosted.mjs`: the hosted service's wording (Kilo, the kilo agent). Not in the npm package.
 - `lib/chrome.mjs`: Vieshow in the npm package: the hosted agent's jobs in the person's own Chrome, with a window, or off.
 - `lib/datadir.mjs`: where the npm package keeps `movies.db`.

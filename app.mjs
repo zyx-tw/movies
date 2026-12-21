@@ -28,12 +28,14 @@ const movies = new Movies({
   text: HOSTED_TEXT,
 })
 const boards = new Boards({ movies, boards: parseBoards(process.env.MOVIES_BOARDS) })
-const version = process.env.MOVIES_VERSION || "dev"
+// The MCP server reports the package version (SemVer); MOVIES_VERSION is the image tag.
+const { version } = JSON.parse(fs.readFileSync(new URL("./package.json", import.meta.url), "utf8"))
+const build = process.env.MOVIES_VERSION || "dev"
 const port = Number(process.env.PORT || 8080)
 const token = process.env.MOVIES_TOKEN || ""
 
-createServer({ movies, agent, boards, token, version }).listen(port, "0.0.0.0", () => {
-  console.log(`movies ${version} listens on ${port}, MCP ${token ? "on" : "off"}, boards: ${Object.keys(boards.boards).join(", ") || "none"}`)
+createServer({ movies, agent, boards, token, version, build }).listen(port, "0.0.0.0", () => {
+  console.log(`movies ${version} (${build}) listens on ${port}, MCP ${token ? "on" : "off"}, boards: ${Object.keys(boards.boards).join(", ") || "none"}`)
 })
 
 let ticking = false
